@@ -53,7 +53,7 @@ export class AuthController {
     res.cookie(AUTH_COOKIES.REFRESH_TOKEN, result.refreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+      sameSite: 'none',
       maxAge: ms(refreshTokenExpiry),
     });
 
@@ -69,7 +69,7 @@ export class AuthController {
     res.clearCookie(AUTH_COOKIES.REFRESH_TOKEN, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+      sameSite: 'none',
     });
 
     return null;
@@ -90,7 +90,7 @@ export class AuthController {
       res.clearCookie(AUTH_COOKIES.REFRESH_TOKEN, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
+        sameSite: 'none',
       });
 
       throw err;
