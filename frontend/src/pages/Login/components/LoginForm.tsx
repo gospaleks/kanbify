@@ -47,17 +47,20 @@ const LoginForm = () => {
           control={form.control}
           name="email"
           label="Email"
-          placeholder="e.g. john@example.com"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.com"
         />
 
         <FormPasswordInput
           control={form.control}
           name="password"
           label="Password"
+          autoComplete="current-password"
         />
 
         <Button type="submit" disabled={isPending}>
-          {isPending ? <Spinner /> : 'Login'}
+          {isPending ? <Spinner /> : 'Log in'}
         </Button>
       </FieldGroup>
     </form>

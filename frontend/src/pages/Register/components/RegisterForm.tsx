@@ -37,7 +37,7 @@ const RegisterForm = () => {
     mutate(data, {
       onSuccess: () => {
         navigate('/login');
-        toast.success('Registration successful! Please log in.');
+        toast.success('Account created. Log in to continue.');
       },
     });
   }
@@ -49,15 +49,15 @@ const RegisterForm = () => {
           <FormInput
             control={form.control}
             name="firstName"
-            label="First Name"
-            placeholder="e.g. John"
+            label="First name"
+            autoComplete="given-name"
           />
 
           <FormInput
             control={form.control}
             name="lastName"
-            label="Last Name"
-            placeholder="e.g. Doe"
+            label="Last name"
+            autoComplete="family-name"
           />
         </div>
 
@@ -65,24 +65,29 @@ const RegisterForm = () => {
           control={form.control}
           name="username"
           label="Username"
-          placeholder="e.g. john_doe"
+          autoComplete="username"
+          description="Letters, numbers and underscores. Teammates search for it."
         />
 
         <FormInput
           control={form.control}
           name="email"
           label="Email"
-          placeholder="e.g. john@example.com"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.com"
         />
 
         <FormPasswordInput
           control={form.control}
           name="password"
           label="Password"
+          autoComplete="new-password"
+          description="At least 6 characters, with a number, a lowercase and an uppercase letter."
         />
 
         <Button type="submit" disabled={isPending}>
-          {isPending ? <Spinner /> : 'Register'}
+          {isPending ? <Spinner /> : 'Create account'}
         </Button>
       </FieldGroup>
     </form>

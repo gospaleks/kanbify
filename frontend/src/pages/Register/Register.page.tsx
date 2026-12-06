@@ -1,36 +1,27 @@
 import { Link } from 'react-router-dom';
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-
 import RegisterForm from './components/RegisterForm';
 
 const RegisterPage = () => {
   return (
-    <Card className="w-full max-w-md">
-      <CardHeader>
-        <CardTitle>Register</CardTitle>
-        <CardDescription>Create an account to get started!</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <RegisterForm />
-      </CardContent>
-      <CardFooter className="justify-center">
-        <span className="text-muted-foreground">Already have an account?</span>
-        <Link
-          to="/login"
-          className="text-muted-foreground hover:text-primary ml-2 underline underline-offset-4"
-        >
-          Login
-        </Link>
-      </CardFooter>
-    </Card>
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-3xl font-semibold tracking-tight">
+          Create your account
+        </h1>
+        <p className="text-muted-foreground">
+          Already have one?{' '}
+          <Link
+            to="/login"
+            className="text-foreground hover:text-primary font-medium underline underline-offset-4"
+          >
+            Log in
+          </Link>
+        </p>
+      </div>
+
+      <RegisterForm />
+    </div>
   );
 };
 

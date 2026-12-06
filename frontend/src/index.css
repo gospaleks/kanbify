@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
-@import '@fontsource-variable/dm-sans';
+@import '@fontsource-variable/dm-sans/opsz.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -38,6 +38,11 @@
   --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
   --sidebar-border: oklch(0.92 0.004 286.32);
   --sidebar-ring: oklch(0.705 0.015 286.067);
+  /* The live board on the auth pages, and the teammate's cursor on it. */
+  --showcase: oklch(0.955 0.022 277);
+  --showcase-column: oklch(0.985 0.008 277 / 70%);
+  --presence: oklch(0.74 0.16 65);
+  --presence-foreground: oklch(0.24 0.05 60);
 }
 
 .dark {
@@ -72,10 +77,18 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.552 0.016 285.938);
+  --showcase: oklch(0.19 0.03 280);
+  --showcase-column: oklch(0.15 0.015 280 / 70%);
+  --presence: oklch(0.8 0.15 70);
+  --presence-foreground: oklch(0.24 0.05 60);
 }
 
 @theme inline {
-  --font-sans: 'DM Sans', sans-serif;
+  --font-sans: 'DM Sans Variable', sans-serif;
+  --color-showcase: var(--showcase);
+  --color-showcase-column: var(--showcase-column);
+  --color-presence: var(--presence);
+  --color-presence-foreground: var(--presence-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
