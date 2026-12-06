@@ -89,8 +89,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const refreshToken = req.cookies?.[AUTH_COOKIES.REFRESH_TOKEN] as
-      | string
-      | undefined;
+      string | undefined;
 
     try {
       return await this.authService.refresh(refreshToken);

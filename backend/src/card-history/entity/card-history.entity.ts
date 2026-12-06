@@ -37,10 +37,7 @@ export type AssignedPayload = {
 };
 
 export type CardHistoryPayload =
-  | MovedPayload
-  | UpdatedPayload
-  | AssignedPayload
-  | null;
+  MovedPayload | UpdatedPayload | AssignedPayload | null;
 
 @Entity('card_history')
 export class CardHistory {
