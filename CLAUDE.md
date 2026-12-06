@@ -11,7 +11,8 @@ Niš. Finished as a course project; maintained as a portfolio piece.
 
 - `backend/` — NestJS 11 + TypeORM (PostgreSQL) + socket.io
 - `frontend/` — React 19 + Vite + Tailwind 4 + shadcn/ui
-- `docs/` — deployment runbook, ADRs, course deliverables (PDFs, Serbian)
+- `docs/` — deployment runbook, ADRs, screenshots (with the recipe to retake
+  them in `docs/screenshots/README.md`), course deliverables (PDFs, Serbian)
 
 Two independent npm projects; run commands inside each folder.
 

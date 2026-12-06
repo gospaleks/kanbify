@@ -21,6 +21,53 @@ immediately.
 > first request after a quiet spell takes about 25 seconds while the server
 > starts; the app tells you when that is happening.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png" />
+  <img src="docs/screenshots/board-light.png" alt="A board with four columns, Backlog, In progress, Review and Done, holding cards with tags, due dates and assignees" />
+</picture>
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png" />
+        <img src="docs/screenshots/chat-light.png" alt="The board chat open beside the columns, with messages from four teammates" />
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/card-dark.png" />
+        <img src="docs/screenshots/card-light.png" alt="A card opened, with its history: reassigned, moved to Review, renamed" />
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td><b>Board chat.</b> Messages reach everyone on the board as they are sent.</td>
+    <td><b>Card history.</b> Who moved, renamed or reassigned a card, and when.</td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/notifications-dark.png" />
+        <img src="docs/screenshots/notifications-light.png" alt="Notifications for cards assigned to you, a new role and being added to a board" />
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/login-dark.png" />
+        <img src="docs/screenshots/login-light.png" alt="The login page, beside a small board where a teammate moves a card to Done" />
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td><b>Notifications.</b> A card assigned to you, a new role, a new board.</td>
+    <td><b>Log in.</b> The first page says what Kanbify does before you have an account.</td>
+  </tr>
+</table>
+
+How the screenshots are made, and how to retake them:
+[`docs/screenshots/`](docs/screenshots/).
+
 ## Features
 
 - **Boards** with members and roles (admin, member).
@@ -119,6 +166,6 @@ and only then moves `main` (which Vercel deploys) and tags it.
 ```
 backend/    NestJS API (see backend/README.md)
 frontend/   React SPA (see frontend/README.md)
-docs/       Deployment runbook, ADRs, course deliverables
+docs/       Deployment runbook, ADRs, screenshots, course deliverables
 .github/    CI, release and deploy workflows
 ```
