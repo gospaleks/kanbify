@@ -1,0 +1,120 @@
+# Continuous integration. Deploys nothing.
+#
+# Runs on pull requests into `dev`, by hand, and — the run that gates
+# production — as the first job of release.yml, against the exact commit it is
+# about to release.
+#
+# The frontend and the backend are independent npm projects, so they are two
+# jobs: a failure in one does not hide a failure in the other.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      skip-image-build:
+        description: Skip building the production image (the caller builds it).
+        type: boolean
+        default: false
+
+# `github.workflow` is in the key because a called workflow's `github` context
+# is its caller's: without it, a manual CI run on `dev` and a release's CI would
+# share a group, and the newer would cancel the one gating a deployment.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: lint
+        run: npm run lint
+
+      # `npm run build` is `tsc -b && vite build`, so this is also the typecheck.
+      # The production API URL lives in the Vercel project; this build only
+      # proves the bundle compiles, so it uses the default.
+      - name: build
+        run: npm run build
+
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kanbify
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kanbify
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # The same major as the production image (backend/Dockerfile).
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+
+      - name: lint
+        run: npx eslint "src/**/*.ts"
+
+      - name: build
+        run: npm run build
+
+      # Every migration applies to an empty database — the same script the
+      # deploy runs against production.
+      - name: migrations apply
+        run: node dist/database/migrate.js
+
+      # An entity changed without a migration would deploy code that expects a
+      # schema the database does not have. `--check` fails if the migrated
+      # database differs from the entities in any way.
+      - name: no schema drift
+        run: npx typeorm -d dist/database/data-source.js migration:generate src/database/migrations/Drift --check
+
+      # A broken Dockerfile should fail here, not after a release has started.
+      # release.yml skips it: deploy-backend.yml builds the same image right
+      # after, and building it twice proves nothing more.
+      - name: production image builds
+        if: ${{ !inputs.skip-image-build }}
+        working-directory: .
+        run: docker build --quiet ./backend

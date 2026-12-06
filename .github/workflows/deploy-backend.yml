@@ -1,0 +1,219 @@
+# Deployment for the API, in two modes.
+#
+#   called by release.yml  (build: true)  — build :vX.Y.Z, migrate the database
+#                                           with THAT image, deploy it, verify.
+#   run by hand            (build: false) — roll back or forward to a version
+#                                           whose image already exists in GHCR:
+#                                           deploy it and verify. Nothing is
+#                                           built and nothing is migrated.
+#
+#   gh workflow run deploy-backend.yml --ref dev -f version=v1.2.0
+#
+# Migrations are deliberately not in the container's start command: a replica
+# that migrates on boot turns a failed migration into a crash loop that hides
+# its cause. So they are a separate step here, run from the same immutable image
+# that is about to be deployed.
+#
+# The API runs on Azure Container Apps and scales to zero
+# (docs/adr/0002-scale-the-api-to-zero.md). One-off setup — the Azure
+# resources and the secrets — is in docs/deployment.md.
+
+name: Deploy backend
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release being deployed, e.g. v1.2.0
+        type: string
+        required: true
+      build:
+        description: Build and migrate first. release.yml passes true.
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to deploy — an image that already exists, e.g. v1.2.0
+        type: string
+        required: true
+
+# Never two deploys at once, and never cancel one in flight: a cancelled run
+# could leave the database migrated and the old image serving it.
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository }}/api
+  # The deployed topology, as literals: none of these is a credential, and a
+  # change to one is a change to the deployment that belongs in a diff
+  # (docs/adr/0001-one-registrable-domain.md).
+  API_BASE_URL: https://kanbify-api.gospaleks.rs
+  AZURE_RESOURCE_GROUP: kanbify-rg
+  AZURE_CONTAINERAPP: kanbify-api
+
+jobs:
+  deploy:
+    name: ${{ inputs.build && 'build, migrate, deploy' || 'deploy an existing image' }}
+    runs-on: ubuntu-latest
+    environment: production
+
+    # Every `run:` reads the version from here, never from an inline
+    # `${{ inputs.version }}`: a hand-typed input interpolated into a script is
+    # how a workflow gets command injection.
+    env:
+      VERSION: ${{ inputs.version }}
+
+    permissions:
+      contents: read
+      # Lets GITHUB_TOKEN push the image to ghcr.io.
+      packages: write
+      # The OIDC token azure/login exchanges for an Azure one. A called workflow
+      # gets at most what its caller grants, so release.yml asks for it too.
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # Before anything is built or written: a half-configured repository would
+      # otherwise build, MIGRATE, and only then fail at the Azure login.
+      - name: required configuration is present
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          missing=""
+          [ -n "$AZURE_CLIENT_ID" ]       || missing="$missing AZURE_CLIENT_ID"
+          [ -n "$AZURE_TENANT_ID" ]       || missing="$missing AZURE_TENANT_ID"
+          [ -n "$AZURE_SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DATABASE_URL" ]          || missing="$missing DATABASE_URL"
+          if [ -n "$missing" ]; then
+            echo "Missing secrets:$missing — see docs/deployment.md."
+            exit 1
+          fi
+          echo "configuration present"
+
+      - name: the version is a release tag
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "'${VERSION}' is not a release version (vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: inputs.build
+
+      - name: log in to ghcr.io
+        if: inputs.build
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The version tag is what gets deployed, and it is immutable (release.yml
+      # never cuts a version twice), so setting it on the Container App is a
+      # real change that creates a new revision. APP_VERSION is baked in rather
+      # than set on the host, so a rolled-back image reports its own version.
+      - name: build and push
+        if: inputs.build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          build-args: |
+            APP_VERSION=${{ inputs.version }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ inputs.version }}
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The Container App pulls without a credential, so the package must be
+      # public. A new GHCR package starts PRIVATE, and a pull it is refused
+      # surfaces only as a revision that never starts. Asking the registry
+      # anonymously, before migrating, turns that into a sentence — and, for a
+      # rollback, also confirms the image exists at all.
+      - name: the image is publicly pullable
+        run: |
+          repo="${IMAGE_NAME#ghcr.io/}"
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)
+          status=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
+            "https://ghcr.io/v2/${repo}/manifests/${VERSION}")
+          if [ "$status" = "200" ]; then
+            echo "${IMAGE_NAME}:${VERSION} is public"
+            exit 0
+          fi
+          echo "Anonymous pull of ${IMAGE_NAME}:${VERSION} answered ${status}."
+          echo "If the image exists, its package is private. Make it public:"
+          echo "  https://github.com/${GITHUB_REPOSITORY}/pkgs/container/${repo#*/}/settings"
+          echo "then re-run this job. If it does not exist, that release built no image —"
+          echo "deploy the newest earlier version that did."
+          exit 1
+
+      # Applies pending migrations from the image just built. It reads
+      # DATABASE_URL and nothing else (src/database/data-source.ts), so no other
+      # secret enters this container. `-e DATABASE_URL` without a value passes
+      # it from the step's environment, keeping it off the command line.
+      #
+      # Only when building: a rollback runs an older image against the schema as
+      # it stands. Keep migrations additive so that stays possible.
+      - name: migrate the database
+        if: inputs.build
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          docker run --rm -e DATABASE_URL "${IMAGE_NAME}:${VERSION}" \
+            node dist/database/migrate.js
+
+      # OIDC against a user-assigned managed identity — no stored credential.
+      # An Azure for Students subscription sits in a university tenant where a
+      # student cannot register an application (so no service principal); a
+      # managed identity is an ordinary resource, its federated credential
+      # trusts only this repository's `production` environment, and its only
+      # role is Contributor on the one Container App. The three ids are not
+      # credentials; they are secrets because the logs are public.
+      - name: log in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # A new image is a new revision; in single-revision mode the old one keeps
+      # serving until the new one is ready.
+      - name: deploy to Container Apps
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          az containerapp update \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_CONTAINERAPP" \
+            --image "${IMAGE_NAME}:${VERSION}" \
+            --only-show-errors --output none
+
+      # The update returns once the revision is provisioned, not once it serves.
+      # Waiting for the VERSION rather than any 200 proves the new image is
+      # answering — not the previous one still serving during the swap.
+      #
+      # `--max-time 40` per attempt: the app scales to zero, and a request that
+      # has to start a replica takes ~25 s.
+      - name: wait for the new version to serve
+        run: |
+          for attempt in $(seq 1 30); do
+            running=$(curl -fsS --max-time 40 "${API_BASE_URL}/health" \
+              | jq -r '.version // "none"' 2>/dev/null || echo unreachable)
+            if [ "$running" = "$VERSION" ]; then
+              echo "${VERSION} serving after ${attempt} attempt(s)"
+              exit 0
+            fi
+            echo "attempt ${attempt}: ${running}"
+            sleep 10
+          done
+          echo "${VERSION} never answered ${API_BASE_URL}/health"
+          exit 1

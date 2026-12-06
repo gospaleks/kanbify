@@ -1,0 +1,219 @@
+# Releases the system. One button, run from `dev`:
+#
+#   Actions → Release → Run workflow          (branch: dev)
+#   gh workflow run release.yml --ref dev     (the same, from a terminal)
+#
+# The decision and its alternatives are
+# docs/adr/0003-release-from-dev-with-one-workflow.md; the runbook is
+# docs/deployment.md §8.
+#
+#   plan     → which commit, which version, does the backend need deploying
+#   ci       → ci.yml, against exactly that commit
+#   backend  → deploy-backend.yml: build :vX.Y.Z, migrate, deploy, and wait until
+#              /health reports vX.Y.Z — skipped when backend/ is unchanged since
+#              the version that is running
+#   publish  → move `main` to that commit and push the tag, atomically; Vercel
+#              deploys the frontend from that push. Then the GitHub Release.
+#
+# The order is the design. A tag is pushed only after everything it names is
+# serving, and `main` is moved last, so the frontend can never go live ahead of
+# the backend it calls.
+#
+# Every job works on `github.sha` — the head of `dev` when the button was
+# pressed. A commit pushed to `dev` while a release runs is simply not in it.
+
+name: Release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The same literal as in deploy-backend.yml. Needed here only to ask the
+  # running API which version it is.
+  API_BASE_URL: https://kanbify-api.gospaleks.rs
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+      sha: ${{ steps.version.outputs.sha }}
+      notes: ${{ steps.notes.outputs.notes }}
+      deploy-backend: ${{ steps.backend.outputs.deploy }}
+      running: ${{ steps.backend.outputs.running }}
+
+    steps:
+      # Releasing from another branch would put unreviewed work on `main`.
+      - name: released from dev
+        if: github.ref != 'refs/heads/dev'
+        run: |
+          echo "Release runs from dev only; this run is on ${GITHUB_REF}."
+          exit 1
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      # `main` must be an ancestor of the commit being released, or the publish
+      # job's push is not a fast-forward and is refused — after the backend has
+      # already been deployed. Checking here refuses before anything is built.
+      - name: main can fast-forward to this commit
+        run: |
+          if ! git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
+            echo "origin/main has commits that ${GITHUB_SHA::7} does not."
+            echo "Something reached main outside a release. Merge main into dev, then release."
+            exit 1
+          fi
+
+      - name: decide the version
+        id: version
+        env:
+          HEAD_REF: ${{ github.sha }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        # `bash <file>`: the executable bit is not reliably recorded from a
+        # Windows checkout.
+        run: bash .github/scripts/release-version.sh
+
+      - name: hand the notes on
+        id: notes
+        run: |
+          delimiter="notes_$(openssl rand -hex 8)"
+          {
+            echo "notes<<${delimiter}"
+            cat "${RUNNER_TEMP}/release-notes.md"
+            echo "${delimiter}"
+          } >> "$GITHUB_OUTPUT"
+
+      # Compared against what is RUNNING, not against the previous tag, so a
+      # rollback is accounted for. An unreachable API, a `dev` build or an
+      # unknown version all mean "deploy" — the safe answer.
+      #
+      # `--max-time 60` because the API scales to zero and a request that wakes
+      # it takes ~25 s; a shorter limit would read every sleeping API as
+      # "unknown" and redeploy an unchanged backend on every release.
+      - name: does the backend need deploying
+        id: backend
+        run: |
+          running=$(curl -fsS --max-time 60 "${API_BASE_URL}/health" \
+            | jq -r '.version // empty' 2>/dev/null || true)
+          echo "running: ${running:-unknown}"
+          echo "running=${running}" >> "$GITHUB_OUTPUT"
+
+          if [ -n "$running" ] \
+            && git rev-parse -q --verify "refs/tags/${running}^{commit}" >/dev/null \
+            && git diff --quiet "$running" "$GITHUB_SHA" -- \
+                 backend/ .github/workflows/deploy-backend.yml; then
+            echo "backend/ is unchanged since ${running}; not redeploying it"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+          RUNNING: ${{ steps.backend.outputs.running }}
+          DEPLOY: ${{ steps.backend.outputs.deploy }}
+        run: |
+          {
+            echo "## ${VERSION}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| previous tag | ${PREVIOUS:-none} |"
+            echo "| running in production | ${RUNNING:-unknown} |"
+            echo "| backend deploy | ${DEPLOY} |"
+            echo "| commit | \`${GITHUB_SHA::7}\` |"
+            echo ""
+            cat "${RUNNER_TEMP}/release-notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    with:
+      skip-image-build: true
+
+  backend:
+    name: backend
+    needs: [plan, ci]
+    if: needs.plan.outputs.deploy-backend == 'true'
+    uses: ./.github/workflows/deploy-backend.yml
+    # A called workflow gets at most what its caller grants: without
+    # `id-token: write` here, azure/login fails with no word about permissions.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      build: true
+    secrets: inherit
+
+  publish:
+    name: publish
+    needs: [plan, ci, backend]
+    # `backend` is skipped when the backend is unchanged, and a skipped
+    # dependency would otherwise skip this job too.
+    if: >-
+      always()
+      && needs.plan.result == 'success'
+      && needs.ci.result == 'success'
+      && (needs.backend.result == 'success' || needs.backend.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+
+      # One atomic push for both refs. Without `--force` the branch update is
+      # refused unless it is a fast-forward, so `main` only ever moves forward
+      # along `dev`. Re-runnable: if a previous attempt already pushed, nothing
+      # is sent. Vercel's GitHub App sees the push to `main` and deploys the
+      # frontend (a GITHUB_TOKEN push starts no workflow, but Vercel is not one).
+      - name: move main and tag the release
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          if [ "$(git rev-parse origin/main)" = "$SHA" ] \
+            && git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null; then
+            echo "main and ${VERSION} already point at ${SHA::7}"
+            exit 0
+          fi
+          git tag "$VERSION" "$SHA"
+          git push --atomic origin "${SHA}:refs/heads/main" "refs/tags/${VERSION}"
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          NOTES: ${{ needs.plan.outputs.notes }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "release ${VERSION} already exists"
+            exit 0
+          fi
+          printf '%s\n' "$NOTES" > "${RUNNER_TEMP}/notes.md"
+          gh release create "$VERSION" \
+            --verify-tag \
+            --latest \
+            --title "$VERSION" \
+            --notes-file "${RUNNER_TEMP}/notes.md"
