@@ -4,6 +4,8 @@ import { API_ENDPOINTS } from '@/config/endpoints';
 
 import { useAuthStore } from '@/stores/auth.store';
 
+import { requestSettled, requestStarted } from './serverWake';
+
 import type { User } from '@/types/auth.types';
 
 export const API_BASE_URL =
@@ -28,8 +30,23 @@ api.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
+  requestStarted();
+
   return config;
 });
+
+// Registered before the refresh handler, so it sees every response exactly
+// once — including the 401s that handler retries.
+api.interceptors.response.use(
+  (response) => {
+    requestSettled(true);
+    return response;
+  },
+  (error: AxiosError) => {
+    requestSettled(Boolean(error.response));
+    return Promise.reject(error);
+  },
+);
 
 // Handle 401 responses and refresh token logic
 let isRefreshing = false;
@@ -58,8 +75,9 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // The refresh call itself failed. The caller below decides whether that
+    // ends the session — it knows which session the refresh was for.
     if (originalRequest.url?.includes(API_ENDPOINTS.REFRESH_TOKEN)) {
-      useAuthStore.getState().logout();
       return Promise.reject(error);
     }
 
@@ -82,6 +100,14 @@ api.interceptors.response.use(
 
     isRefreshing = true;
 
+    // A refresh speaks only for the session it started from. The API may be
+    // waking up (~25 s), and the user can sign in again meanwhile; a late
+    // failure must not sign out that new session, and a late success must not
+    // overwrite its token.
+    const sessionToken = useAuthStore.getState().accessToken;
+    const isSameSession = () =>
+      useAuthStore.getState().accessToken === sessionToken;
+
     try {
       const refreshResponse = await api.post<{
         accessToken: string;
@@ -95,9 +121,11 @@ api.interceptors.response.use(
         throw new Error('Missing access token in refresh response');
       }
 
-      useAuthStore.getState().setAccessToken(newAccessToken);
-      if (refreshedUser) {
-        useAuthStore.getState().setUser(refreshedUser);
+      if (isSameSession()) {
+        useAuthStore.getState().setAccessToken(newAccessToken);
+        if (refreshedUser) {
+          useAuthStore.getState().setUser(refreshedUser);
+        }
       }
       notifyRefreshWaitlist(newAccessToken);
 
@@ -106,7 +134,9 @@ api.interceptors.response.use(
 
       return api(originalRequest);
     } catch (refreshError) {
-      useAuthStore.getState().logout();
+      if (isSameSession()) {
+        useAuthStore.getState().logout();
+      }
       notifyRefreshWaitlist(null);
       return Promise.reject(refreshError);
     } finally {
