@@ -50,8 +50,9 @@ the app pulls it without a registry credential.
 - **Idle costs nothing.** The monthly free grant (180 000 vCPU-s, 360 000 GiB-s)
   is ~100 replica-hours at this size. No Log Analytics workspace exists
   (`--logs-destination none`), so nothing bills for log ingestion.
-- **The first request after ~5 idle minutes waits ~25 s** while a replica
-  starts. The SPA says so: if a request is open for 2 s and the API has not
+- **The first request after ~5 idle minutes waits for a replica to start:**
+  measured 2026-12-06 at **22.3 s cold against 0.14 s warm** (`GET /health`;
+  the replica had scaled to zero ~6 minutes after the last request). The SPA says so: if a request is open for 2 s and the API has not
   answered for several minutes, a toast explains the wait
   (`frontend/src/lib/serverWake.ts`).
 - **`maxReplicas: 1` is load-bearing.** socket.io rooms (`board:*`, `user:*`)
