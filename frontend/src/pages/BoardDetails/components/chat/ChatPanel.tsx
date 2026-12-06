@@ -45,7 +45,7 @@ const ChatPanel = ({ onClose }: { onClose: () => void }) => {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const isLoadingOlderRef = useRef(false);
   const initializedRef = useRef(false);
-  const hadMessagesOnMount = useRef(messages.length > 0);
+  const [hadMessagesOnMount] = useState(() => messages.length > 0);
 
   const boardId = boardInfo.id;
 
@@ -117,14 +117,14 @@ const ChatPanel = ({ onClose }: { onClose: () => void }) => {
       },
     ],
     staleTime: Infinity,
-    enabled: !!boardId && !hadMessagesOnMount.current,
+    enabled: !!boardId && !hadMessagesOnMount,
   });
 
   useEffect(() => {
-    if (!initialMessages || hadMessagesOnMount.current) return;
+    if (!initialMessages || hadMessagesOnMount) return;
     setMessages(initialMessages.slice().reverse());
     setHasMore(initialMessages.length === CHAT_MESSAGES_LIMIT);
-  }, [initialMessages, setMessages, setHasMore]);
+  }, [initialMessages, hadMessagesOnMount, setMessages, setHasMore]);
 
   // Scroll + sentinel aktivacija — okida se kada messages prvi put budu popunjeni
   useEffect(() => {
