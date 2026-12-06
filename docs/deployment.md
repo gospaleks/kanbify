@@ -325,6 +325,31 @@ EOF
 `release.yml` and `deploy-backend.yml` both request `id-token: write`: a called
 workflow gets at most what its caller grants.
 
+**Security settings for a public repository.** Before the repository was made
+public (2026-12-06) its full history was scanned with gitleaks — 19 commits, no
+findings. Then:
+
+- **Dependabot alerts: on.** Dependabot security *updates* are off: every bump
+  goes through a person.
+- **Secret scanning and push protection: on.** GitHub offers them on a personal
+  repository only once it is public (a private one answers `422`).
+- **Fork pull request workflows need approval** for all outside contributors —
+  also public-only. `ci.yml` runs on `pull_request`, never
+  `pull_request_target`, so a fork's run gets no secrets and a read-only token
+  either way; the approval stops strangers running code on Actions runners.
+- **Default `GITHUB_TOKEN` permissions: read.** Every workflow declares the
+  permissions it needs.
+
+```bash
+gh api -X PUT repos/gospaleks/kanbify/vulnerability-alerts
+gh api -X PATCH repos/gospaleks/kanbify --input - <<'EOF'
+{ "security_and_analysis": { "secret_scanning": { "status": "enabled" },
+                             "secret_scanning_push_protection": { "status": "enabled" } } }
+EOF
+gh api -X PUT repos/gospaleks/kanbify/actions/permissions/fork-pr-contributor-approval \
+  -f approval_policy=all_external_contributors
+```
+
 ---
 
 ## 7. Health and probes
