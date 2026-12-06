@@ -12,7 +12,7 @@ export default defineConfig(
   eslintPluginPrettierRecommended,
   {
     languageOptions: {
-      globals: { ...globals.node, ...globals.jest },
+      globals: { ...globals.node },
       sourceType: 'commonjs',
     },
   },
