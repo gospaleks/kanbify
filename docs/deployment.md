@@ -325,9 +325,11 @@ EOF
 `release.yml` and `deploy-backend.yml` both request `id-token: write`: a called
 workflow gets at most what its caller grants.
 
-**Security settings for a public repository.** Before the repository was made
-public (2026-12-06) its full history was scanned with gitleaks — 19 commits, no
-findings. Then:
+**Security settings for a public repository.** The repository was made public
+on 2026-12-06. Just before, its full history (25 commits) and the logs of every
+Actions run were checked for credentials, connection strings, private keys,
+tokens and Azure ids: no findings (the Azure ids in the logs are masked). Once
+public, GitHub's own secret scan of the history reported nothing either. Then:
 
 - **Dependabot alerts: on.** Dependabot security *updates* are off: every bump
   goes through a person.
@@ -337,11 +339,14 @@ findings. Then:
   also public-only. `ci.yml` runs on `pull_request`, never
   `pull_request_target`, so a fork's run gets no secrets and a read-only token
   either way; the approval stops strangers running code on Actions runners.
+- **Private vulnerability reporting: on.** A security problem can be reported
+  privately from the Security tab instead of in a public issue.
 - **Default `GITHUB_TOKEN` permissions: read.** Every workflow declares the
   permissions it needs.
 
 ```bash
 gh api -X PUT repos/gospaleks/kanbify/vulnerability-alerts
+gh api -X PUT repos/gospaleks/kanbify/private-vulnerability-reporting
 gh api -X PATCH repos/gospaleks/kanbify --input - <<'EOF'
 { "security_and_analysis": { "secret_scanning": { "status": "enabled" },
                              "secret_scanning_push_protection": { "status": "enabled" } } }
