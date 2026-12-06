@@ -210,10 +210,18 @@ credential on it needs no directory permission.
 ```bash
 az identity create -n kanbify-deploy-id -g $RG -l $LOCATION
 
-# Trusts exactly one subject: jobs in this repository's `production`
-# environment, which accepts deployments from `dev` only (§7). GitHub puts the
-# owner's and repository's numeric ids in the subject for this account:
+# Trusts jobs in this repository's `production` environment only, which accepts
+# deployments from `dev` only (§6). Two credentials, one per subject format:
+# on 2026-12-06 GitHub sent this repository's subject WITHOUT numeric ids,
+# while the newer Itinera repository's carries them
+# (`repo:<owner>@<ownerId>/<repo>@<repoId>:…`). Keeping both means a change of
+# format on GitHub's side does not break deploys. Ids:
 #   gh api repos/gospaleks/kanbify --jq '.owner.id, .id'
+az identity federated-credential create --identity-name kanbify-deploy-id -g $RG \
+  --name github-production-by-name \
+  --issuer https://token.actions.githubusercontent.com \
+  --subject 'repo:gospaleks/kanbify:environment:production' \
+  --audiences api://AzureADTokenExchange
 az identity federated-credential create --identity-name kanbify-deploy-id -g $RG \
   --name github-production \
   --issuer https://token.actions.githubusercontent.com \
@@ -228,7 +236,8 @@ az role assignment create \
 ```
 
 If `azure/login` fails with `AADSTS700213`, the error quotes the subject GitHub
-actually sent; the credential's subject must match it exactly.
+actually sent; a credential's subject must match it exactly. A new federated
+credential takes up to a minute to be honoured.
 
 ---
 

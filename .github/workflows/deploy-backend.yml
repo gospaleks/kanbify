@@ -151,8 +151,10 @@ jobs:
             exit 0
           fi
           echo "Anonymous pull of ${IMAGE_NAME}:${VERSION} answered ${status}."
+          # The package name contains a slash (kanbify/api), which the URL encodes.
+          package="${repo#*/}"
           echo "If the image exists, its package is private. Make it public:"
-          echo "  https://github.com/${GITHUB_REPOSITORY}/pkgs/container/${repo#*/}/settings"
+          echo "  https://github.com/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package//\//%2F}/settings"
           echo "then re-run this job. If it does not exist, that release built no image —"
           echo "deploy the newest earlier version that did."
           exit 1
