@@ -12,10 +12,6 @@ import { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
 
 @WebSocketGateway({
   namespace: '/notifications',
-  cors: {
-    origin: process.env.CORS_ORIGIN?.split(',') ?? 'http://localhost:5173',
-    credentials: true,
-  },
 })
 export class NotificationsGateway
   implements OnGatewayConnection, OnGatewayDisconnect

@@ -12,7 +12,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import ms, { StringValue } from 'ms';
 
+import type { EnvironmentVariables } from 'src/config/env.validation';
+
 import { AUTH_COOKIES } from './constants/auth.constants';
+import { refreshCookieOptions } from './refresh-cookie';
 
 import { AuthService } from './auth.service';
 import { Auth } from './decorators/auth.decorator';
@@ -22,10 +25,18 @@ import { LoginDto } from './dto/login.dto';
 
 @Controller('auth')
 export class AuthController {
+  private readonly production: boolean;
+  private readonly refreshMaxAge: number;
+
   constructor(
     private readonly authService: AuthService,
-    private readonly configService: ConfigService,
-  ) {}
+    config: ConfigService<EnvironmentVariables, true>,
+  ) {
+    this.production = config.get('NODE_ENV', { infer: true }) === 'production';
+    this.refreshMaxAge = ms(
+      config.get('JWT_REFRESH_EXPIRY', { infer: true }) as StringValue,
+    );
+  }
 
   @Auth(AuthType.None)
   @Post('register')
@@ -47,15 +58,11 @@ export class AuthController {
   ) {
     const result = await this.authService.login(loginDto);
 
-    const refreshTokenExpiry =
-      this.configService.get<StringValue>('JWT_REFRESH_EXPIRY') || '7d';
-
-    res.cookie(AUTH_COOKIES.REFRESH_TOKEN, result.refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'none',
-      maxAge: ms(refreshTokenExpiry),
-    });
+    res.cookie(
+      AUTH_COOKIES.REFRESH_TOKEN,
+      result.refreshToken,
+      refreshCookieOptions(this.production, this.refreshMaxAge),
+    );
 
     return {
       accessToken: result.accessToken,
@@ -65,12 +72,11 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  async logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(AUTH_COOKIES.REFRESH_TOKEN, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'none',
-    });
+  logout(@Res({ passthrough: true }) res: Response) {
+    res.clearCookie(
+      AUTH_COOKIES.REFRESH_TOKEN,
+      refreshCookieOptions(this.production),
+    );
 
     return null;
   }
@@ -82,16 +88,17 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.[AUTH_COOKIES.REFRESH_TOKEN];
+    const refreshToken = req.cookies?.[AUTH_COOKIES.REFRESH_TOKEN] as
+      | string
+      | undefined;
 
     try {
       return await this.authService.refresh(refreshToken);
     } catch (err) {
-      res.clearCookie(AUTH_COOKIES.REFRESH_TOKEN, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'none',
-      });
+      res.clearCookie(
+        AUTH_COOKIES.REFRESH_TOKEN,
+        refreshCookieOptions(this.production),
+      );
 
       throw err;
     }

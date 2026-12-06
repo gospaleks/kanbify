@@ -1,19 +1,24 @@
-import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 
-export const createTypeOrmOptions = (
-  configService: ConfigService,
-): TypeOrmModuleOptions => {
-  const databaseUrl = configService.get<string>('DATABASE_URL');
-  const nodeEnv = configService.get<string>('NODE_ENV') ?? 'development';
+import type { EnvironmentVariables } from 'src/config/env.validation';
 
-  return {
-    type: 'postgres',
-    url: databaseUrl,
-    autoLoadEntities: true,
-    entities: [join(__dirname, '..', '**', '*.entity{.ts,.js}')],
-    synchronize: nodeEnv !== 'production',
-    ssl: nodeEnv === 'production' ? { rejectUnauthorized: false } : false,
-  };
-};
+/**
+ * The schema is owned by migrations (src/database/migrations), in every
+ * environment. `synchronize` is off everywhere: it used to be on outside
+ * production, which let a local `start:dev` alter whatever database DATABASE_URL
+ * pointed at — and locally that was the production database.
+ *
+ * TLS is taken from the connection string. For Neon use `?sslmode=verify-full`,
+ * which verifies the certificate; the previous `rejectUnauthorized: false`
+ * encrypted the connection without checking who was on the other end.
+ */
+export const createTypeOrmOptions = (
+  config: ConfigService<EnvironmentVariables, true>,
+): TypeOrmModuleOptions => ({
+  type: 'postgres',
+  url: config.get('DATABASE_URL', { infer: true }),
+  autoLoadEntities: true,
+  synchronize: false,
+  migrationsRun: false,
+});

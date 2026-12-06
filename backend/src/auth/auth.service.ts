@@ -13,6 +13,7 @@ import { StringValue } from 'ms';
 import { hashPassword } from 'src/common/security/password-hash';
 import { verifyPassword } from 'src/common/security/password-verification';
 
+import type { EnvironmentVariables } from 'src/config/env.validation';
 import { User } from 'src/users/entity/user.entity';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -23,8 +24,22 @@ export class AuthService {
   constructor(
     @InjectRepository(User) private readonly userRepository: Repository<User>,
     private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    private readonly configService: ConfigService<EnvironmentVariables, true>,
   ) {}
+
+  /**
+   * Refresh tokens use their own secret. Signed with the access secret, a
+   * refresh token (valid for days) would also pass every check that expects an
+   * access token (valid for minutes) — the REST guard and the socket handshake.
+   */
+  private refreshSigningOptions() {
+    return {
+      secret: this.configService.get('JWT_REFRESH_SECRET', { infer: true }),
+      expiresIn: this.configService.get('JWT_REFRESH_EXPIRY', {
+        infer: true,
+      }) as StringValue,
+    };
+  }
 
   async register(registerDto: RegisterDto) {
     const existing = await this.userRepository.findOne({
@@ -77,12 +92,10 @@ export class AuthService {
 
     const accessToken = await this.jwtService.signAsync(payload);
 
-    const refreshTokenExpiry =
-      this.configService.get<StringValue>('JWT_REFRESH_EXPIRY');
-
-    const refreshToken = await this.jwtService.signAsync(payload, {
-      expiresIn: refreshTokenExpiry,
-    });
+    const refreshToken = await this.jwtService.signAsync(
+      payload,
+      this.refreshSigningOptions(),
+    );
 
     const { password: _password, ...safeUser } = user;
 
@@ -100,7 +113,9 @@ export class AuthService {
 
     let payload: JwtPayload;
     try {
-      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken);
+      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
+        secret: this.configService.get('JWT_REFRESH_SECRET', { infer: true }),
+      });
     } catch {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }

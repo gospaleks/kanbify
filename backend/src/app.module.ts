@@ -4,6 +4,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { EventEmitterModule } from '@nestjs/event-emitter/dist/event-emitter.module';
 import { createTypeOrmOptions } from './database/typeorm.config';
 import { HealthController } from './health.controller';
+import { validateEnv } from './config/env.validation';
+import type { EnvironmentVariables } from './config/env.validation';
 
 import { JwtGlobalModule } from './jwt/jwt.module';
 import { CloudinaryModule } from './cloudinary/cloudinary.module';
@@ -23,10 +25,11 @@ import { ChatModule } from './chat/chat.module';
     ConfigModule.forRoot({
       envFilePath: '.env',
       isGlobal: true,
+      validate: validateEnv,
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
+      useFactory: (configService: ConfigService<EnvironmentVariables, true>) =>
         createTypeOrmOptions(configService),
     }),
     EventEmitterModule.forRoot({
