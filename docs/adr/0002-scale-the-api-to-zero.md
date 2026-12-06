@@ -29,7 +29,8 @@ Requirements for the replacement:
 ## Decision
 
 **Run the API's Docker image on Azure Container Apps, in a standard environment
-(`WorkloadProfiles` mode, Consumption profile only), with `minReplicas: 0` and
+(`WorkloadProfiles` mode, Consumption profile only, shared with Itinera — see
+Consequences), with `minReplicas: 0` and
 `maxReplicas: 1`, 0.5 vCPU / 1 GiB, deployed from GitHub Actions through OIDC
 against a user-assigned managed identity.** The image is public on GHCR, so
 the app pulls it without a registry credential.
@@ -71,5 +72,11 @@ the app pulls it without a registry credential.
   credential trusts one subject — this repository's `production` environment,
   which accepts jobs from `dev` only — and its only role is Contributor on the
   one Container App.
+- **The environment is shared with the author's Itinera project.** An Azure for
+  Students subscription allows one Container Apps environment in total, and
+  Itinera's (`itinera-env`, resource group `itinera-rg`) already existed. The
+  app, its secrets, its certificate binding and its deploy identity are
+  Kanbify's own; the environment's lifecycle is not. Deleting `itinera-env` or
+  `itinera-rg` would take this API down, and both projects' runbooks say so.
 - **Reversing** is cheap: the image is unchanged, so moving to an always-on host
   is a new CNAME, a new certificate and a different deploy step.

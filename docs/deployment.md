@@ -22,13 +22,21 @@ How Kanbify is deployed, why, and how to stand it up from nothing.
 | Images | `ghcr.io/gospaleks/kanbify/api` | **Public** package; the app pulls it with no credential |
 | Avatars | Cloudinary | |
 
-Azure resources, all in resource group **`kanbify-rg`** (West Europe):
+Azure resources (West Europe):
 
-| Resource | Name |
-|---|---|
-| Container Apps environment (`WorkloadProfiles`, Consumption only, no logs) | `kanbify-env` |
-| Container App | `kanbify-api` |
-| User-assigned managed identity (deploys) | `kanbify-deploy-id` |
+| Resource | Name | Resource group |
+|---|---|---|
+| Container App | `kanbify-api` | `kanbify-rg` |
+| User-assigned managed identity (deploys) | `kanbify-deploy-id` | `kanbify-rg` |
+| Container Apps environment (`WorkloadProfiles`, Consumption only, no logs) — **shared** | `itinera-env` | `itinera-rg` |
+
+**The environment belongs to the author's Itinera project and is shared.** An
+Azure for Students subscription allows exactly one Container Apps environment
+in total (§3.0), so Kanbify's app lives in Itinera's. Only the environment is
+shared — each app has its own secrets, scaling, certificate binding, deploy
+identity and role. But **deleting `itinera-env` or `itinera-rg` deletes the
+environment Kanbify runs in**, and an environment-wide setting changes for both.
+If Itinera is retired, delete its app, not the environment.
 
 **Both hostnames must stay under `gospaleks.rs`.** The refresh cookie is
 `SameSite=Strict`; it travels on the SPA's cross-origin calls only because the
@@ -73,12 +81,18 @@ The workflows deploy to infrastructure that exists; they create none of it.
    `curl -o /dev/null`.
 4. **`az … -o tsv` on Windows ends with CRLF.** Pipe captured values through
    `tr -d '\r'`.
+5. **One environment per subscription.** Azure for Students refuses a second
+   Container Apps environment in any region
+   (`MaxNumberOfGlobalEnvironmentsInSubExceeded`, 2026-12-06). Use the existing
+   one; create a new one only if none exists.
 
 ```bash
 export MSYS_NO_PATHCONV=1
 RG=kanbify-rg
 LOCATION=westeurope
-ENVNAME=kanbify-env
+ENVNAME=itinera-env          # shared, see §1
+ENVRG=itinera-rg
+ENVID=$(az containerapp env show -n $ENVNAME -g $ENVRG --query id -o tsv | tr -d '\r')
 APP=kanbify-api
 ```
 
@@ -88,16 +102,17 @@ APP=kanbify-api
 az provider register --namespace Microsoft.App --wait
 az extension add --name containerapp --upgrade
 
-# --logs-destination none: a Log Analytics workspace would be the only thing
-# here that bills while the app sleeps.
-az containerapp env create --name $ENVNAME --resource-group $RG \
-  --location $LOCATION --environment-mode WorkloadProfiles \
-  --logs-destination none
+# Only if no environment exists yet (§3.0, trap 5). --logs-destination none: a
+# Log Analytics workspace would be the only thing that bills while apps sleep.
+# az containerapp env create --name $ENVNAME --resource-group $ENVRG \
+#   --location $LOCATION --environment-mode WorkloadProfiles \
+#   --logs-destination none
 
-# The first revision runs a placeholder image: the real one is built and
-# deployed by the first release (§8). Secrets and variables are §3.3.
+# The app lives in kanbify-rg; the environment is referenced by id. The first
+# revision runs a placeholder image: the real one is deployed by the first
+# release (§8). Secrets and variables are §3.3.
 az containerapp create --name $APP --resource-group $RG \
-  --environment $ENVNAME \
+  --environment "$ENVID" \
   --image mcr.microsoft.com/k8se/quickstart:latest \
   --ingress external --target-port 3000 --transport auto \
   --cpu 0.5 --memory 1.0Gi \
@@ -163,9 +178,12 @@ never becomes ready. Not obvious:
 
 ### 3.4 Custom domain and certificate
 
+The verification id belongs to the environment, so it is the same value as
+Itinera's `asuid.itinera-api` record.
+
 ```bash
 # For the TXT record asuid.kanbify-api
-az containerapp env show -n $ENVNAME -g $RG \
+az containerapp env show -n $ENVNAME -g $ENVRG \
   --query properties.customDomainConfiguration.customDomainVerificationId -o tsv
 # For the CNAME kanbify-api
 az containerapp show -n $APP -g $RG --query properties.configuration.ingress.fqdn -o tsv
@@ -177,7 +195,7 @@ then:
 ```bash
 az containerapp hostname add  -n $APP -g $RG --hostname kanbify-api.gospaleks.rs
 az containerapp hostname bind -n $APP -g $RG --hostname kanbify-api.gospaleks.rs \
-  --environment $ENVNAME --validation-method CNAME
+  --environment "$ENVID" --validation-method CNAME
 ```
 
 The managed certificate stays *Pending* for a few minutes before it binds.
