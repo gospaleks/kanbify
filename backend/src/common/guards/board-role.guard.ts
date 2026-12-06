@@ -96,7 +96,7 @@ export class BoardRoleGuard implements CanActivate {
       try {
         user = (await this.jwtService.verifyAsync(token)) as JwtPayload;
         client.data.user = user;
-      } catch (err) {
+      } catch {
         throw new UnauthorizedException('Invalid or expired token');
       }
 
